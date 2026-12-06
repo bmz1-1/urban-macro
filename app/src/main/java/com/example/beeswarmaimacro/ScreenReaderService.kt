@@ -107,7 +107,7 @@ class ScreenReaderService : Service() {
         }
 
         reviewAfterConvertRequested =
-            intent.getBooleanExtra(EXTRA_REVIEW_AFTER_START, false)
+            intent?.getBooleanExtra(EXTRA_REVIEW_AFTER_START, false) ?: false
 
         startForegroundForScreenCapture()
         startScreenCapture(resultCode, projectionData)
