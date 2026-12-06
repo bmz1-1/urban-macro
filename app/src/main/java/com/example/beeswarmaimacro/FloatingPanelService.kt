@@ -4,7 +4,9 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -16,10 +18,16 @@ import android.widget.TextView
 class FloatingPanelService : Service() {
     private lateinit var windowManager: WindowManager
     private var panel: LinearLayout? = null
-    private var running = false
     private lateinit var status: TextView
     private lateinit var startButton: Button
     private lateinit var params: WindowManager.LayoutParams
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val refreshStatus = object : Runnable {
+        override fun run() {
+            updateScanControls()
+            if (panel != null) uiHandler.postDelayed(this, STATUS_REFRESH_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,22 +52,21 @@ class FloatingPanelService : Service() {
         header.setOnTouchListener(DragTouchListener())
 
         startButton = Button(this).apply {
-            text = "▶ Start"
+            text = "▶ Start Screen Scan"
             isAllCaps = false
-            setOnClickListener {
-                running = !running
-                text = if (running) "Ⅱ Pause" else "▶ Start"
-                status.text = if (running) "Demo state: ON — automation engine not connected" else "Paused"
-            }
+            setOnClickListener { toggleScreenScan() }
+        }
+        val postConversionCheck = Button(this).apply {
+            text = "🔎 After Convert: Check Tasks"
+            isAllCaps = false
+            setOnClickListener { requestPostConversionReview() }
         }
         val stop = Button(this).apply {
             text = "■ EMERGENCY STOP"
             isAllCaps = false
             setTextColor(Color.rgb(150, 20, 20))
             setOnClickListener {
-                running = false
-                startButton.text = "▶ Start"
-                status.text = "Stopped safely"
+                stopScreenScan()
             }
         }
         val settings = Button(this).apply {
@@ -95,6 +102,7 @@ class FloatingPanelService : Service() {
         }
         root.addView(header)
         root.addView(join)
+        root.addView(postConversionCheck)
         root.addView(startButton)
         root.addView(stop)
         root.addView(settings)
@@ -115,6 +123,70 @@ class FloatingPanelService : Service() {
         }
         windowManager.addView(root, params)
         panel = root
+        uiHandler.post(refreshStatus)
+    }
+
+    private fun toggleScreenScan() {
+        val prefs = getSharedPreferences(ScreenReaderService.PREFERENCES_NAME, MODE_PRIVATE)
+        val active = prefs.getBoolean(ScreenReaderService.PREF_ACTIVE, false)
+        if (!active) {
+            openMainActivity(requestCapture = true)
+            return
+        }
+
+        val action = if (prefs.getBoolean(ScreenReaderService.PREF_PAUSED, false)) {
+            ScreenReaderService.ACTION_RESUME
+        } else {
+            ScreenReaderService.ACTION_PAUSE
+        }
+        startService(Intent(this, ScreenReaderService::class.java).setAction(action))
+    }
+
+    private fun requestPostConversionReview() {
+        val prefs = getSharedPreferences(ScreenReaderService.PREFERENCES_NAME, MODE_PRIVATE)
+        if (prefs.getBoolean(ScreenReaderService.PREF_ACTIVE, false)) {
+            startService(
+                Intent(this, ScreenReaderService::class.java)
+                    .setAction(ScreenReaderService.ACTION_REVIEW_AFTER_CONVERT)
+            )
+        } else {
+            openMainActivity(requestCapture = true, reviewAfterStart = true)
+        }
+    }
+
+    private fun openMainActivity(requestCapture: Boolean, reviewAfterStart: Boolean = false) {
+        val activityIntent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(MainActivity.EXTRA_REQUEST_SCREEN_CAPTURE, requestCapture)
+            putExtra(ScreenReaderService.EXTRA_REVIEW_AFTER_START, reviewAfterStart)
+        }
+        startActivity(activityIntent)
+    }
+
+    private fun stopScreenScan() {
+        stopService(Intent(this, ScreenReaderService::class.java))
+        getSharedPreferences(ScreenReaderService.PREFERENCES_NAME, MODE_PRIVATE).edit()
+            .putBoolean(ScreenReaderService.PREF_ACTIVE, false)
+            .putBoolean(ScreenReaderService.PREF_PAUSED, false)
+            .putString(ScreenReaderService.PREF_STATUS, "Emergency stop: screen scan stopped.")
+            .apply()
+        updateScanControls()
+    }
+
+    private fun updateScanControls() {
+        if (!::status.isInitialized || !::startButton.isInitialized) return
+        val prefs = getSharedPreferences(ScreenReaderService.PREFERENCES_NAME, MODE_PRIVATE)
+        val active = prefs.getBoolean(ScreenReaderService.PREF_ACTIVE, false)
+        val paused = prefs.getBoolean(ScreenReaderService.PREF_PAUSED, false)
+        startButton.text = when {
+            active && paused -> "▶ Resume Screen Scan"
+            active -> "Ⅱ Pause Screen Scan"
+            else -> "▶ Start Screen Scan"
+        }
+        status.text = prefs.getString(
+            ScreenReaderService.PREF_STATUS,
+            "Ready — game actions remain manual."
+        )
     }
 
     private inner class DragTouchListener : View.OnTouchListener {
@@ -143,9 +215,13 @@ class FloatingPanelService : Service() {
     }
 
     override fun onDestroy() {
-        running = false
+        uiHandler.removeCallbacks(refreshStatus)
         panel?.let { windowManager.removeView(it) }
         panel = null
         super.onDestroy()
+    }
+
+    companion object {
+        private const val STATUS_REFRESH_MS = 1_000L
     }
 }
