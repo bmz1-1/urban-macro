@@ -166,7 +166,7 @@ class MainActivity : Activity() {
             if (prefs.getBoolean(ScreenReaderService.PREF_ACTIVE, false)) {
                 sendScreenReaderCommand(ScreenReaderService.ACTION_REVIEW_AFTER_CONVERT)
             } else {
-                requestScreenCapture(reviewAfterStart = true)
+                requestScreenCapture(reviewAfterCaptureStarts = true)
             }
         }
         actionButton(layout, "Clear saved screen text") {

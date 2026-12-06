@@ -93,7 +93,7 @@ object ScreenInsightAnalyzer {
             val cleaned = candidate.trim()
             if (cleaned.isNotEmpty()) merged[cleaned.lowercase()] = cleaned
         }
-        return merged.values.takeLast(MAX_STORED_CANDIDATES)
+        return merged.values.toList().takeLast(MAX_STORED_CANDIDATES)
     }
 
     private const val MAX_LINE_LENGTH = 140

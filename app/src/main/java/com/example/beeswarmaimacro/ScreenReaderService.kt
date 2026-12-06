@@ -63,7 +63,8 @@ class ScreenReaderService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        val action = intent?.action
+        when (action) {
             ACTION_STOP -> {
                 stopSelf()
                 return START_NOT_STICKY
@@ -74,7 +75,7 @@ class ScreenReaderService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                when (intent.action) {
+                when (action) {
                     ACTION_PAUSE -> {
                         paused = true
                         saveState("Screen scan paused.", active = true, isPaused = true)
